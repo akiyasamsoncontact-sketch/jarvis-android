@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VolumeOff
@@ -24,6 +25,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,6 +48,7 @@ fun ChatScreen(
     onMicToggle: () -> Unit,
     onToggleVoice: () -> Unit,
     onToggleKnowledge: () -> Unit,
+    onToggleWakeWord: () -> Unit,
     onClear: () -> Unit,
     onOpenSetup: () -> Unit
 ) {
@@ -71,6 +74,14 @@ fun ChatScreen(
                     )
                 },
                 actions = {
+                    IconButton(onClick = onToggleWakeWord) {
+                        Icon(
+                            imageVector = Icons.Filled.Mic,
+                            contentDescription =
+                                "Wake word 'jeeves' ${if (ui.wakeWordEnabled) "on" else "off"}",
+                            tint = if (ui.wakeWordEnabled) ArcCyan else TextSecondary
+                        )
+                    }
                     IconButton(onClick = onToggleKnowledge) {
                         Icon(
                             Icons.Filled.MenuBook,
@@ -108,6 +119,14 @@ fun ChatScreen(
         }
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+            if (ui.wakeWordHeard) {
+                Text(
+                    text = "Heard “jeeves”",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = ArcCyan,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp)
+                )
+            }
             if (ui.messages.isEmpty() && !ui.isGenerating) {
                 EmptyState(modifier = Modifier.padding(top = 64.dp))
             } else {

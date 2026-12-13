@@ -17,7 +17,9 @@ import com.codotype.jarvis.native.NativeLoader
 import com.codotype.jarvis.rag.KnowledgeBase
 import com.codotype.jarvis.stt.WhisperEngine
 import com.codotype.jarvis.tts.TtsEngine
+import com.codotype.jarvis.wakeword.WakeWordEngine
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,6 +32,8 @@ data class UiState(
     val streaming: String = "",
     val isGenerating: Boolean = false,
     val isListening: Boolean = false,
+    val wakeWordHeard: Boolean = false,
+    val wakeWordEnabled: Boolean = false,
     val input: String = "",
     val llmState: LlmState = LlmState.Idle,
     val downloadedIds: Set<String> = emptySet(),
@@ -56,11 +60,18 @@ class JarvisViewModel(private val app: Application) : ViewModel() {
     private val knowledge = KnowledgeBase(File(app.filesDir, "knowledge"))
     private val recorder = AudioRecorder()
     private val store = ConversationStore(File(app.filesDir, "conversation.json"))
+    private val wakeWord = WakeWordEngine(app) { onWakeWord() }
+
+    private var wakeWordEnabled = false
+    private var wakeWordAutoEnabled = false // was wake word on before a manual mic session?
 
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
     val amplitude: StateFlow<Float> = recorder.amplitude
+
+    val isWakeWordEnabled: Boolean get() = wakeWordEnabled
+    val isWakeWordTrained: Boolean get() = wakeWord.isTrained
 
     private var generationJob: Job? = null
 
@@ -199,6 +210,7 @@ class JarvisViewModel(private val app: Application) : ViewModel() {
     fun stopListeningAndTranscribe() {
         val samples = recorder.stop()
         _ui.update { it.copy(isListening = false) }
+        resumeWakeAfterManualSession()
         if (samples.size < 16_000 / 2) return // < 0.5s of audio
         viewModelScope.launch {
             val text = whisper.transcribe(samples)
@@ -212,6 +224,44 @@ class JarvisViewModel(private val app: Application) : ViewModel() {
     fun cancelListening() {
         recorder.cancel()
         _ui.update { it.copy(isListening = false) }
+        resumeWakeAfterManualSession()
+    }
+
+    fun toggleWakeWord() {
+        wakeWordEnabled = !wakeWordEnabled
+        _ui.update { it.copy(wakeWordEnabled = wakeWordEnabled, wakeWordHeard = false) }
+        if (wakeWordEnabled) {
+            wakeWord.enable()
+        } else {
+            wakeWord.disable()
+        }
+    }
+
+    /**
+     * Enrol audio as a new "jeeves" template and persist it.
+     * Callers record 1-2 s of "jeeves" (e.g. via the tap mic) and pass the samples here;
+     * repeat for several utterances. Stored in filesDir/wakeword/jeeves.json.
+     */
+    fun trainWakeWord(samples: FloatArray): Boolean = wakeWord.enroll(samples)
+
+    private fun onWakeWord() {
+        wakeWordAutoEnabled = wakeWordEnabled
+        if (wakeWordEnabled) wakeWord.disable() // release the mic for the manual session
+        startListening()
+        _ui.update { it.copy(wakeWordHeard = true) }
+        viewModelScope.launch {
+            delay(2_500)
+            _ui.update { it.copy(wakeWordHeard = false) }
+        }
+    }
+
+    /** Re-enable wake-word listening after the user finishes a manual tap-to-transcribe session. */
+    private fun resumeWakeAfterManualSession() {
+        if (wakeWordAutoEnabled) {
+            wakeWordEnabled = true
+            wakeWord.enable()
+            wakeWordAutoEnabled = false
+        }
     }
 
     fun toggleVoiceOutput() {
@@ -234,6 +284,7 @@ class JarvisViewModel(private val app: Application) : ViewModel() {
         whisper.unload()
         tts.shutdown()
         recorder.cancel()
+        wakeWord.close()
         super.onCleared()
     }
 

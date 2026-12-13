@@ -78,6 +78,7 @@ private fun JarvisRoot(vm: JarvisViewModel) {
             onStop = vm::stopGeneration,
             onInputChange = vm::onInputChange,
             onMicToggle = onMicToggle,
+            onToggleWakeWord = vm::toggleWakeWord,
             onToggleVoice = vm::toggleVoiceOutput,
             onToggleKnowledge = vm::toggleKnowledge,
             onClear = vm::clearConversation,
